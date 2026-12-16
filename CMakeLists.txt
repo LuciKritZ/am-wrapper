@@ -15,6 +15,9 @@ project(wrapper LANGUAGES C CXX)
 include(FetchContent)
 include(ExternalProject)
 
+# cJSON 1.7.19 asks for cmake_minimum_required(3.0), which CMake >= 4 rejects
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
 FetchContent_Declare(
     cjson
     GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
@@ -100,7 +103,7 @@ ExternalProject_Add(
     PREFIX ${CMAKE_BINARY_DIR}/wrapper_build
     SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}
     CONFIGURE_COMMAND ""
-    BUILD_COMMAND ${C_COMPILER} -O3 -Wall -o wrapper ${WRAPPER_ROOTLESS_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/cmdline.c
+    BUILD_COMMAND ${C_COMPILER} -O3 -Wall -o wrapper-rootless ${WRAPPER_ROOTLESS_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/cmdline.c
     BUILD_IN_SOURCE 1
     INSTALL_COMMAND ""
     DEPENDS main
