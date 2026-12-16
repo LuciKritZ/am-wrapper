@@ -1037,6 +1037,10 @@ int offline_available() {
     _ZN17storeservicescore14RequestContext8fairPlayEv(fairplay, reqCtx.obj);
     struct std_vector fairplay_status = _ZN17storeservicescore8FairPlay21getSubscriptionStatusEv(fairplay->obj);
     char *begin_ptr = (char*)fairplay_status.begin;
+    // no subscription session yet: vector is empty/short, there is no item to read
+    if (begin_ptr == NULL || (char*)fairplay_status.end - begin_ptr < 32) {
+        return 0;
+    }
     char *second_item_ptr = begin_ptr + 16;
     int state = *(int*)((char*)second_item_ptr + 8);
     if (state == 2 || state == 3) { // kFPSubscriptionCanPlayContent, kFPSubscriptionCanStreamAndPlayContent

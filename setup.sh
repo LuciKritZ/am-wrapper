@@ -144,6 +144,7 @@ WRAPPER_PID=$!
 
 echo "Waiting for wrapper to initialize..."
 NEEDS_2FA=0
+LOGGED_IN=0
 
 # Monitor the wrapper output to see if 2FA is needed or if login succeeded
 while read -r line; do
@@ -152,6 +153,7 @@ while read -r line; do
         NEEDS_2FA=1
         break
     elif [[ "$line" == *"listening "* ]]; then
+        LOGGED_IN=1
         break
     elif [[ "$line" == *"login failed"* ]]; then
         echo "Login failed. Please check your credentials."
@@ -159,6 +161,12 @@ while read -r line; do
         exit 1
     fi
 done < <(timeout 30s tail -f wrapper_setup.log)
+
+if [ "$NEEDS_2FA" -eq 0 ] && [ "$LOGGED_IN" -eq 0 ]; then
+    echo -e "\nWrapper did not report listening within 30s. See wrapper_setup.log"
+    sudo pkill -f "./wrapper" 2>/dev/null || true
+    exit 1
+fi
 
 if [ "$NEEDS_2FA" -eq 1 ]; then
     mfa_code=""

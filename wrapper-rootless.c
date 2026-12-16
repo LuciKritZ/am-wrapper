@@ -80,8 +80,9 @@ int main(int argc, char *argv[], char *envp[]) {
     }
 
     if (child_proc > 0) {
-        wait(NULL);
-        return 0;
+        int st;
+        wait(&st);
+        return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
     }
 
     if (mkdir("./rootfs/dev", 0755) != 0 && errno != EEXIST) {
