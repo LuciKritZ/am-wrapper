@@ -103,4 +103,4 @@ android-ndk-r23b-linux.zip
 !.env.example
 
 # Logs
-.log
+*.log

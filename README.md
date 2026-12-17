@@ -23,6 +23,8 @@ curl -fsSL https://raw.githubusercontent.com/LuciKritZ/am-wrapper/main/install.s
 
 This script will clone the repository, install all dependencies (LLVM, Android NDK), compile the wrapper, guide you through the 2FA login, and configure it to run seamlessly in the background as a systemd service.
 
+To reverse that later, run `uninstall.sh` from the clone (`~/.am-wrapper/uninstall.sh`) or from your own checkout. It removes the service, the build output and the downloaded NDK; add `--purge-data` to delete the account database and cached tokens as well.
+
 ## Usage
 
 ```
