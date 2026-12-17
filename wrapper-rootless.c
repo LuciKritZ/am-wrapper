@@ -82,6 +82,11 @@ int main(int argc, char *argv[], char *envp[]) {
     if (child_proc > 0) {
         int st;
         wait(&st);
+        if (WIFEXITED(st)) {
+            fprintf(stderr, "[!] child exited with status %d\n", WEXITSTATUS(st));
+        } else {
+            fprintf(stderr, "[!] child killed by signal %d\n", WTERMSIG(st));
+        }
         return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
     }
 

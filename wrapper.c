@@ -69,6 +69,15 @@ int main(int argc, char *argv[], char *envp[]) {
         return 1;
     }
 
+    // private mount namespace, before any mount: otherwise /dev/urandom and /proc
+    // stay mounted on the host after we exit
+    if (has_cap_sys_admin()) {
+        if (unshare(CLONE_NEWNS | CLONE_NEWPID)) {
+            perror("unshare");
+            return 1;
+        }
+    }
+
     if (mkdir("./rootfs/dev", 0755) != 0 && errno != EEXIST) {
         perror("mkdir ./rootfs/dev failed");
         return 1;
@@ -103,13 +112,6 @@ int main(int argc, char *argv[], char *envp[]) {
     chmod("/system/bin/linker64", 0755);
     chmod("/system/bin/main", 0755);
 
-    if (has_cap_sys_admin()) {
-        if (unshare(CLONE_NEWPID)) {
-            perror("unshare");
-            return 1;
-        }
-    }
-
     child_proc = fork();
     if (child_proc == -1) {
         perror("fork");
@@ -119,6 +121,11 @@ int main(int argc, char *argv[], char *envp[]) {
     if (child_proc > 0) {
         int st;
         wait(&st);
+        if (WIFEXITED(st)) {
+            fprintf(stderr, "[!] child exited with status %d\n", WEXITSTATUS(st));
+        } else {
+            fprintf(stderr, "[!] child killed by signal %d\n", WTERMSIG(st));
+        }
         return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
     }
 

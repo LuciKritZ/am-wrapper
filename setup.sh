@@ -115,6 +115,21 @@ cd ../
 
 chmod +x wrapper
 
+# Probe the prebuilt Android runtime the wrapper chroots into before asking for
+# credentials. A signal (>128) or a hang (124) means it cannot start on this
+# kernel, and the login below would only stall for 30s with no output at all.
+echo "Checking bundled Android runtime..."
+runtime_rc=0
+LD_LIBRARY_PATH="$PWD/rootfs/system/lib64" timeout 10 \
+    ./rootfs/system/bin/linker64 ./rootfs/system/bin/main -h >/dev/null 2>&1 || runtime_rc=$?
+if [ "$runtime_rc" -eq 124 ] || [ "$runtime_rc" -gt 128 ]; then
+    echo -e "\nThe bundled Android runtime cannot start on this host."
+    echo "  probe: linker64 running main -h -> exit $runtime_rc (124 = hung, >128 = killed by a signal)"
+    echo "  kernel: $(uname -r)"
+    echo "This is the prebuilt runtime under rootfs/system, not something the build produced."
+    exit 1
+fi
+
 print_step "Initial login..."
 am_username=""
 am_password=""
