@@ -115,23 +115,6 @@ cd ../
 
 chmod +x wrapper
 
-# Probe the prebuilt Android runtime the wrapper chroots into before asking for
-# credentials. A signal (>128) or a hang (124) means it cannot start on this
-# kernel, and the login below would only stall for 30s with no output at all.
-echo "Checking bundled Android runtime..."
-runtime_rc=0
-# braces + redirection keep the shell's "Segmentation fault" job message out of
-# the output; the exit status is what we report
-{ LD_LIBRARY_PATH="$PWD/rootfs/system/lib64" timeout 10 \
-    ./rootfs/system/bin/linker64 ./rootfs/system/bin/main -h ; } >/dev/null 2>&1 || runtime_rc=$?
-if [ "$runtime_rc" -eq 124 ] || [ "$runtime_rc" -gt 128 ]; then
-    echo -e "\nThe bundled Android runtime cannot start on this host."
-    echo "  probe: linker64 running main -h -> exit $runtime_rc (124 = hung, >128 = killed by a signal)"
-    echo "  kernel: $(uname -r)"
-    echo "This is the prebuilt runtime under rootfs/system, not something the build produced."
-    exit 1
-fi
-
 print_step "Initial login..."
 am_username=""
 am_password=""
@@ -180,7 +163,8 @@ while read -r line; do
 done < <(timeout 30s tail -f wrapper_setup.log)
 
 if [ "$NEEDS_2FA" -eq 0 ] && [ "$LOGGED_IN" -eq 0 ]; then
-    echo -e "\nWrapper did not report listening within 30s. See wrapper_setup.log"
+    echo -e "\nWrapper did not report listening within 30s. Output so far:"
+    cat wrapper_setup.log
     sudo pkill -f "./wrapper" 2>/dev/null || true
     exit 1
 fi
