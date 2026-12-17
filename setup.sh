@@ -208,6 +208,10 @@ After=network.target
 Type=simple
 WorkingDirectory=$PWD
 ExecStart=$PWD/wrapper -H 0.0.0.0
+# the child is PID 1 in its own PID namespace and ignores SIGTERM; the wrapper
+# forwards it on SIGTERM, this bounds stop time if it ever does not
+KillMode=mixed
+TimeoutStopSec=15
 Restart=on-failure
 RestartSec=5
 

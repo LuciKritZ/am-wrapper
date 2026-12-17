@@ -64,7 +64,7 @@ int has_cap_sys_admin() {
 
 int main(int argc, char *argv[], char *envp[]) {
     cmdline_parser(argc, argv, &args_info);
-    if (signal(SIGINT, intHan) == SIG_ERR) {
+    if (signal(SIGINT, intHan) == SIG_ERR || signal(SIGTERM, intHan) == SIG_ERR) {
         perror("signal");
         return 1;
     }
