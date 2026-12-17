@@ -252,27 +252,47 @@ echo "Restarting am-wrapper service..."
 sudo systemctl restart am-wrapper
 
 echo -e "\nVerifying the service..."
-# Probe where the unit actually binds: -H 0.0.0.0 covers loopback, a specific
-# address does not, and all three ports are configurable options.
-unit="${UNIT_FILE:-/etc/systemd/system/am-wrapper.service}"
-exec_line="$(grep -h '^ExecStart=' "$unit" 2>/dev/null | head -1)"
-unit_option() {
-    printf '%s\n' "$exec_line" | sed -n "s/.*--$1[= ]\([^ ]*\).*/\1/p; s/.*-$2 \([^ ]*\).*/\1/p" | head -1
-}
-probe_host="$(unit_option host H)"
-probe_host="${probe_host:-127.0.0.1}"
-if [ "$probe_host" = "0.0.0.0" ]; then probe_host="127.0.0.1"; fi
-decrypt_port="$(unit_option decrypt-port D)"
-decrypt_port="${decrypt_port:-10020}"
-m3u8_port="$(unit_option m3u8-port M)"
-m3u8_port="${m3u8_port:-20020}"
-probe_port="$(unit_option account-port A)"
-probe_port="${probe_port:-30020}"
-# a loaded machine can take a while to restore the cached login and start
-VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-60}"
-
 verify_ok=1
 verify_warn=0
+
+# Ask systemd which process is running instead of reading a unit file path, so
+# drop-in overrides and a relocated unit are handled. The wrapper execs main
+# with the same argv, so these are the options actually in effect.
+service_pid="$(systemctl show am-wrapper -p MainPID --value 2>/dev/null || true)"
+service_arg() {
+    local pid="$1"; shift
+    [ -r "/proc/$pid/cmdline" ] || return 0
+    local -a argv=()
+    mapfile -d '' -t argv < "/proc/$pid/cmdline"
+    local i name
+    for ((i = 0; i < ${#argv[@]}; i++)); do
+        for name in "$@"; do
+            case "${argv[i]}" in
+                "$name") printf '%s\n' "${argv[i+1]}"; return 0;;
+                "$name"=*) printf '%s\n' "${argv[i]#*=}"; return 0;;
+            esac
+        done
+    done
+}
+probe_host="$(service_arg "${service_pid:-0}" -H --host || true)"
+probe_host="${probe_host:-127.0.0.1}"
+if [ "$probe_host" = "0.0.0.0" ]; then probe_host="127.0.0.1"; fi
+decrypt_port="$(service_arg "${service_pid:-0}" -D --decrypt-port || true)"
+decrypt_port="${decrypt_port:-10020}"
+m3u8_port="$(service_arg "${service_pid:-0}" -M --m3u8-port || true)"
+m3u8_port="${m3u8_port:-20020}"
+probe_port="$(service_arg "${service_pid:-0}" -A --account-port || true)"
+probe_port="${probe_port:-30020}"
+
+# an address this machine does not have can never be connected to
+if [ "$probe_host" != "127.0.0.1" ] && command -v ip >/dev/null 2>&1 \
+   && ! ip -o -4 addr show 2>/dev/null | grep -q " $probe_host/"; then
+    echo "  [FAIL] the service is bound to $probe_host, which this machine does not have"
+    verify_ok=0
+fi
+
+# a loaded machine can take a while to restore the cached login and start
+VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-60}"
 account_response=""
 for _ in $(seq 1 "$VERIFY_TIMEOUT"); do
     systemctl is-active --quiet am-wrapper || break
