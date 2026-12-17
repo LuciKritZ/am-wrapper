@@ -116,7 +116,7 @@ mkdir build
 cd build
 
 echo "Configuring build with CMake..."
-cmake .. > cmake.log 2>&1 || { echo -e "\nCMake failed! See build/cmake.log"; exit 1; }
+cmake -DMYRELEASE=ON .. > cmake.log 2>&1 || { echo -e "\nCMake failed! See build/cmake.log"; exit 1; }
 
 echo "Compiling wrapper..."
 make -j$(nproc) 2>&1 | awk '
@@ -283,6 +283,8 @@ m3u8_port="$(service_arg "${service_pid:-0}" -M --m3u8-port || true)"
 m3u8_port="${m3u8_port:-20020}"
 probe_port="$(service_arg "${service_pid:-0}" -A --account-port || true)"
 probe_port="${probe_port:-30020}"
+key_port="$(service_arg "${service_pid:-0}" -K --key-port || true)"
+key_port="${key_port:-40020}"
 
 # an address this machine does not have can never be connected to
 if [ "$probe_host" != "127.0.0.1" ] && command -v ip >/dev/null 2>&1 \
@@ -311,7 +313,7 @@ else
 fi
 
 if command -v ss >/dev/null 2>&1; then
-    for port in "$decrypt_port" "$m3u8_port" "$probe_port"; do
+    for port in "$decrypt_port" "$m3u8_port" "$probe_port" "$key_port"; do
         if ss -ltn 2>/dev/null | grep -q ":$port "; then
             echo "  [ok] port $port is listening"
         else
