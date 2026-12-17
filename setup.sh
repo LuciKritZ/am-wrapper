@@ -6,6 +6,15 @@ GREEN='\033[0;32m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
+# home directory of the invoking user: setup.sh is sometimes run with sudo,
+# where $HOME points at /root instead of the cache we mean
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    user_home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+else
+    user_home="$HOME"
+fi
+NDK_CACHE="$user_home/.cache/am-wrapper/android-ndk-r23b-linux.zip"
+
 TOTAL_STEPS=6
 CURRENT_STEP=1
 
@@ -76,12 +85,29 @@ fi
 
 print_step "Downloading and extracting Android NDK..."
 if [ ! -d "android-ndk-r23b" ]; then
-    if [ ! -f "android-ndk-r23b-linux.zip" ]; then
-        echo "Downloading Android NDK..."
-        curl -fLO https://dl.google.com/android/repository/android-ndk-r23b-linux.zip
+    ndk_zip="android-ndk-r23b-linux.zip"
+    if [ -f "$NDK_CACHE" ]; then
+        echo "Using the cached NDK download at $NDK_CACHE"
+        ndk_zip="$NDK_CACHE"
+    else
+        cache_ndk=""
+        while [[ ! "$cache_ndk" =~ ^[YyNn]$ ]]; do
+            echo "Keep the 691 MB NDK download in $NDK_CACHE so future installs skip it? (y/n):"
+            read -r cache_ndk </dev/tty
+        done
+        if [ ! -f "$ndk_zip" ]; then
+            echo "Downloading Android NDK..."
+            curl -fL -o "$ndk_zip" https://dl.google.com/android/repository/android-ndk-r23b-linux.zip
+        fi
+        if [[ "$cache_ndk" =~ ^[Yy]$ ]]; then
+            mkdir -p "$(dirname "$NDK_CACHE")"
+            mv "$ndk_zip" "$NDK_CACHE"
+            ndk_zip="$NDK_CACHE"
+            echo "Cached at $NDK_CACHE"
+        fi
     fi
     echo "Extracting..."
-    unzip -q -d . android-ndk-r23b-linux.zip
+    unzip -q -d . "$ndk_zip"
 fi
 
 print_step "Building wrapper..."
@@ -225,4 +251,49 @@ sudo systemctl enable am-wrapper
 echo "Restarting am-wrapper service..."
 sudo systemctl restart am-wrapper
 
-echo -e "\n${GREEN}Setup complete! The service is now running.${NC}"
+echo -e "\nVerifying the service..."
+verify_ok=1
+account_response=""
+# the service logs in from the cached account before it starts listening
+for _ in $(seq 1 15); do
+    systemctl is-active --quiet am-wrapper || break
+    account_response="$(curl -s --max-time 3 http://127.0.0.1:30020/ 2>/dev/null || true)"
+    if [[ "$account_response" == *storefront_id* ]]; then
+        break
+    fi
+    sleep 1
+done
+
+if systemctl is-active --quiet am-wrapper; then
+    echo "  [ok] am-wrapper is active"
+else
+    echo "  [FAIL] am-wrapper is $(systemctl is-active am-wrapper)"
+    verify_ok=0
+fi
+
+if command -v ss >/dev/null 2>&1; then
+    for port in 10020 20020 30020; do
+        if ss -ltn 2>/dev/null | grep -q ":$port "; then
+            echo "  [ok] port $port is listening"
+        else
+            echo "  [FAIL] nothing listening on port $port"
+            verify_ok=0
+        fi
+    done
+else
+    echo "  [skip] ss is not installed, so only the API probe ran"
+fi
+
+if [[ "$account_response" == *storefront_id* ]]; then
+    echo "  [ok] account API answered: $account_response"
+else
+    echo "  [FAIL] the account API on port 30020 did not answer"
+    verify_ok=0
+fi
+
+if [ "$verify_ok" -eq 1 ]; then
+    echo -e "\n${GREEN}Setup complete! The service is running and verified.${NC}"
+else
+    echo -e "\nSetup finished, but verification failed. Check: sudo journalctl -u am-wrapper -n 30"
+    exit 1
+fi

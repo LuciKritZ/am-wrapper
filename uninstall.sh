@@ -8,6 +8,15 @@ set -e
 
 cd "$(dirname "$0")"
 
+# home directory of the invoking user: this script runs under sudo, where $HOME
+# points at /root rather than at the cache setup.sh writes
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    user_home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+else
+    user_home="$HOME"
+fi
+NDK_CACHE="$user_home/.cache/am-wrapper/android-ndk-r23b-linux.zip"
+
 echo "Stopping and removing the am-wrapper service..."
 if [ -f /etc/systemd/system/am-wrapper.service ]; then
     sudo systemctl stop am-wrapper 2>/dev/null || true
@@ -38,6 +47,18 @@ rm -rf build android-ndk-r23b
 rm -f android-ndk-r23b-linux.zip wrapper wrapper-rootless rootfs/system/bin/main
 rm -f wrapper_setup.log
 sudo rm -rf rootfs/dev rootfs/proc || echo "rootfs/dev or rootfs/proc is still busy; unmount it and delete it by hand."
+
+if [ -f "$NDK_CACHE" ]; then
+    purge_cache=""
+    while [[ ! "$purge_cache" =~ ^[YyNn]$ ]]; do
+        echo "Also delete the cached NDK download at $NDK_CACHE? (y/n):"
+        read -r purge_cache </dev/tty
+    done
+    if [[ "$purge_cache" =~ ^[Yy]$ ]]; then
+        rm -f "$NDK_CACHE"
+        echo "Deleted the cached NDK."
+    fi
+fi
 
 if [ "${1:-}" = "--purge-data" ]; then
     echo "Removing the account database and cached tokens..."
