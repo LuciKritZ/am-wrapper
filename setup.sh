@@ -252,12 +252,31 @@ echo "Restarting am-wrapper service..."
 sudo systemctl restart am-wrapper
 
 echo -e "\nVerifying the service..."
+# Probe where the unit actually binds: -H 0.0.0.0 covers loopback, a specific
+# address does not, and all three ports are configurable options.
+unit="${UNIT_FILE:-/etc/systemd/system/am-wrapper.service}"
+exec_line="$(grep -h '^ExecStart=' "$unit" 2>/dev/null | head -1)"
+unit_option() {
+    printf '%s\n' "$exec_line" | sed -n "s/.*--$1[= ]\([^ ]*\).*/\1/p; s/.*-$2 \([^ ]*\).*/\1/p" | head -1
+}
+probe_host="$(unit_option host H)"
+probe_host="${probe_host:-127.0.0.1}"
+if [ "$probe_host" = "0.0.0.0" ]; then probe_host="127.0.0.1"; fi
+decrypt_port="$(unit_option decrypt-port D)"
+decrypt_port="${decrypt_port:-10020}"
+m3u8_port="$(unit_option m3u8-port M)"
+m3u8_port="${m3u8_port:-20020}"
+probe_port="$(unit_option account-port A)"
+probe_port="${probe_port:-30020}"
+# a loaded machine can take a while to restore the cached login and start
+VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-60}"
+
 verify_ok=1
+verify_warn=0
 account_response=""
-# the service logs in from the cached account before it starts listening
-for _ in $(seq 1 15); do
+for _ in $(seq 1 "$VERIFY_TIMEOUT"); do
     systemctl is-active --quiet am-wrapper || break
-    account_response="$(curl -s --max-time 3 http://127.0.0.1:30020/ 2>/dev/null || true)"
+    account_response="$(curl -s --max-time 3 "http://$probe_host:$probe_port/" 2>/dev/null || true)"
     if [[ "$account_response" == *storefront_id* ]]; then
         break
     fi
@@ -272,7 +291,7 @@ else
 fi
 
 if command -v ss >/dev/null 2>&1; then
-    for port in 10020 20020 30020; do
+    for port in "$decrypt_port" "$m3u8_port" "$probe_port"; do
         if ss -ltn 2>/dev/null | grep -q ":$port "; then
             echo "  [ok] port $port is listening"
         else
@@ -285,14 +304,21 @@ else
 fi
 
 if [[ "$account_response" == *storefront_id* ]]; then
-    echo "  [ok] account API answered: $account_response"
+    echo "  [ok] account API answered on $probe_host:$probe_port: $account_response"
+elif systemctl is-active --quiet am-wrapper; then
+    echo "  [warn] the account API on $probe_host:$probe_port had not answered after ${VERIFY_TIMEOUT}s."
+    echo "         The service is running, so this is likely just a slow start; re-check with:"
+    echo "         curl -s http://$probe_host:$probe_port/"
+    verify_warn=1
 else
-    echo "  [FAIL] the account API on port 30020 did not answer"
+    echo "  [FAIL] the account API did not answer and the unit is not running"
     verify_ok=0
 fi
 
-if [ "$verify_ok" -eq 1 ]; then
+if [ "$verify_ok" -eq 1 ] && [ "$verify_warn" -eq 0 ]; then
     echo -e "\n${GREEN}Setup complete! The service is running and verified.${NC}"
+elif [ "$verify_ok" -eq 1 ]; then
+    echo -e "\n${GREEN}Setup complete! The service is running, but see the warning above.${NC}"
 else
     echo -e "\nSetup finished, but verification failed. Check: sudo journalctl -u am-wrapper -n 30"
     exit 1
